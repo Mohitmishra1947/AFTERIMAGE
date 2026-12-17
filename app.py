@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import os
 import tempfile
 from pathlib import Path
 
@@ -68,7 +69,7 @@ def create_app(db_path: Path | None = None, seed_sample: bool = True) -> Flask:
 
     @app.get("/")
     def index():
-        return send_from_directory(app.static_folder, "index.html")
+        return send_from_directory(BASE_DIR, "index.html")
 
     @app.get("/api/health")
     def health():
@@ -238,6 +239,11 @@ def create_app(db_path: Path | None = None, seed_sample: bool = True) -> Flask:
     return app
 
 
+app = create_app()
+
+
 if __name__ == "__main__":
-    application = create_app()
-    application.run(host="127.0.0.1", port=5050, debug=True)
+    port = int(os.environ.get("PORT", "5050"))
+    host = "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
+    debug = not bool(os.environ.get("PORT"))
+    app.run(host=host, port=port, debug=debug)

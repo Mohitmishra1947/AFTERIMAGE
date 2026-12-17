@@ -121,6 +121,10 @@ def test_flask_api_upload_and_report_exports(tmp_path: Path):
     assert logo.status_code == 200
     assert b"<svg" in logo.data
 
+    demo_json = client.get("/static/sample-scan.json")
+    assert demo_json.status_code == 200
+    assert demo_json.get_json()["project_name"] == "taskflow-flask"
+
     r = client.get("/api/scans")
     assert r.status_code == 200
     scans = r.get_json()["scans"]

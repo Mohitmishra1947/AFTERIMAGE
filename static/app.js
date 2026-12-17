@@ -21,6 +21,7 @@ const state = {
   selectedFolderEntries: [],
   baselineFolderEntries: [],
   folderMembersMap: {}, // folderId -> [nodeObjects]
+  staticDemoMode: false,
   cy: null,
 };
 
@@ -62,7 +63,13 @@ function contractStatusLabel(status) {
 
 async function apiJson(url, options = {}) {
   const res = await fetch(url, options);
-  const data = await res.json();
+  const text = await res.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(`Backend unavailable (${res.status})`);
+  }
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
@@ -99,11 +106,15 @@ function bindEvents() {
   });
 
   $("#btn-sample-scan").addEventListener("click", async () => {
+    if (state.staticDemoMode) {
+      await loadStaticDemoScan();
+      return;
+    }
     const btn = $("#btn-sample-scan");
     btn.disabled = true;
     btn.textContent = "Loading...";
     try {
-      const scan = await apiJson("/api/scans/sample", { method: "POST" });
+      const scan = await apiJson("./api/scans/sample", { method: "POST" });
       await loadScanList(scan.scan_id);
     } finally {
       btn.disabled = false;
@@ -253,6 +264,11 @@ function bindEvents() {
     submitBtn.textContent = "Scanning...";
 
     try {
+      if (state.staticDemoMode) {
+        throw new Error(
+          "Static GitHub Pages demo is read-only. To scan your own folders or ZIPs, run 'python app.py' locally or deploy the Python backend (Render / AWS SAM)."
+        );
+      }
       const projectName = $("#ingest-project-name").value.trim();
       let res;
       if (state.ingestMode === "folder") {
@@ -275,7 +291,7 @@ function bindEvents() {
           }
           fd.append("baseline_paths_json", JSON.stringify(bPaths));
         }
-        res = await fetch("/api/scans/upload-folder", { method: "POST", body: fd });
+        res = await fetch("./api/scans/upload-folder", { method: "POST", body: fd });
       } else if (state.ingestMode === "zip") {
         const zipFile = $("#zip-input").files?.[0];
         if (!zipFile) throw new Error("Please select a project .zip file.");
@@ -284,12 +300,12 @@ function bindEvents() {
         fd.append("project_zip", zipFile);
         const baseZip = $("#baseline-zip-input").files?.[0];
         if (baseZip) fd.append("baseline_zip", baseZip);
-        res = await fetch("/api/scans/upload", { method: "POST", body: fd });
+        res = await fetch("./api/scans/upload", { method: "POST", body: fd });
       } else {
         const folderPath = $("#local-folder-path").value.trim();
         if (!folderPath) throw new Error("Please enter a local folder path.");
         const baselinePath = $("#local-baseline-path").value.trim();
-        res = await fetch("/api/scans/local-folder", {
+        res = await fetch("./api/scans/local-folder", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ project_name: projectName, folder_path: folderPath, baseline_path: baselinePath }),
@@ -469,14 +485,38 @@ function switchScreen(screenName) {
   }
 }
 
+async function loadStaticDemoScan() {
+  state.staticDemoMode = true;
+  const scan = await apiJson("./static/sample-scan.json");
+  state.scans = [{ scan_id: scan.scan_id, project_name: scan.project_name, created_at: scan.created_at, source_mode: "static_demo" }];
+  const sel = $("#scan-selector");
+  sel.innerHTML = "";
+  const opt = document.createElement("option");
+  opt.value = scan.scan_id;
+  opt.textContent = `${scan.project_name} (Demo)`;
+  sel.appendChild(opt);
+  sel.value = scan.scan_id;
+  state.selectedNodeId = null;
+  state.activeScan = scan;
+  renderAll();
+}
+
 async function loadScanList(preferredId = null) {
-  const data = await apiJson("/api/scans");
+  let data;
+  try {
+    data = await apiJson("./api/scans");
+    state.staticDemoMode = false;
+  } catch {
+    await loadStaticDemoScan();
+    return;
+  }
+
   state.scans = data.scans || [];
   const sel = $("#scan-selector");
   sel.innerHTML = "";
 
   if (!state.scans.length) {
-    const sample = await apiJson("/api/scans/sample", { method: "POST" });
+    const sample = await apiJson("./api/scans/sample", { method: "POST" });
     state.scans = [{ scan_id: sample.scan_id, project_name: sample.project_name, created_at: sample.created_at, source_mode: sample.source_mode }];
   }
 
@@ -493,8 +533,12 @@ async function loadScanList(preferredId = null) {
 }
 
 async function loadScan(scanId) {
+  if (state.staticDemoMode) {
+    await loadStaticDemoScan();
+    return;
+  }
   state.selectedNodeId = null;
-  state.activeScan = await apiJson(`/api/scans/${scanId}`);
+  state.activeScan = await apiJson(`./api/scans/${scanId}`);
   renderAll();
 }
 
@@ -503,7 +547,11 @@ function renderAll() {
   if (!scan) return;
   const s = scan.summary;
 
-  $("#scan-mode-tag").textContent = scan.source_mode === "sample" ? "EXAMPLE PROJECT" : "PROJECT";
+  $("#scan-mode-tag").textContent = state.staticDemoMode
+    ? "STATIC DEMO"
+    : scan.source_mode === "sample"
+      ? "EXAMPLE PROJECT"
+      : "PROJECT";
   $("#scan-meta-line").textContent = `${s.files_analyzed} files scanned · ${s.files_ignored} ignored · ${s.findings} note(s)`;
 
   $("#nav-badge-nodes").textContent = s.files_analyzed;
@@ -1609,12 +1657,29 @@ function renderOrigin() {
 
 async function renderReportPreview() {
   const scan = state.activeScan;
-  $("#dl-md").href = `/api/scans/${scan.scan_id}/report.md`;
-  $("#dl-json").href = `/api/scans/${scan.scan_id}/report.json`;
-  $("#dl-html").href = `/api/scans/${scan.scan_id}/report.html`;
+  if (state.staticDemoMode) {
+    try {
+      const res = await fetch("./static/sample-report.md");
+      const mdText = await res.text();
+      $("#report-preview").textContent = mdText;
+      $("#dl-md").href = URL.createObjectURL(new Blob([mdText], { type: "text/markdown" }));
+      $("#dl-md").download = `${scan.project_name}-afterimage-report.md`;
+      $("#dl-json").href = URL.createObjectURL(new Blob([JSON.stringify(scan, null, 2)], { type: "application/json" }));
+      $("#dl-json").download = `${scan.project_name}-afterimage-report.json`;
+      $("#dl-html").href = $("#dl-md").href;
+      $("#dl-html").download = `${scan.project_name}-afterimage-report.md`;
+    } catch (err) {
+      $("#report-preview").textContent = `Could not load report preview: ${err.message}`;
+    }
+    return;
+  }
+
+  $("#dl-md").href = `./api/scans/${scan.scan_id}/report.md`;
+  $("#dl-json").href = `./api/scans/${scan.scan_id}/report.json`;
+  $("#dl-html").href = `./api/scans/${scan.scan_id}/report.html`;
 
   try {
-    const res = await fetch(`/api/scans/${scan.scan_id}/report.md`);
+    const res = await fetch(`./api/scans/${scan.scan_id}/report.md`);
     $("#report-preview").textContent = await res.text();
   } catch (err) {
     $("#report-preview").textContent = `Could not load report preview: ${err.message}`;
