@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AFTERIMAGE — Understand your codebase at a glance</title>
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="/static/vendor/cytoscape.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-block" id="brand-block">
+        <div class="brand-row">
+          <img src="/static/logo.svg" alt="AFTERIMAGE Logo" class="brand-logo" />
+          <div class="brand-text">
+            <div class="brand-mark">AFTERIMAGE</div>
+            <div class="brand-sub">SEE BEYOND THE CODE</div>
+          </div>
+        </div>
+        <button class="btn-sidebar-toggle" id="btn-toggle-sidebar" title="Toggle Sidebar" aria-label="Toggle Sidebar">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+            <rect x="2.5" y="3.5" width="15" height="13" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M7.5 3.5V16.5" stroke="currentColor" stroke-width="1.5"/>
+            <rect x="3" y="4" width="4.2" height="12" rx="1.2" fill="currentColor" fill-opacity="0.38"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sidebar-section-label">Explore Project</div>
+      <nav class="nav-list" aria-label="Main Navigation">
+        <button class="nav-item active" data-screen="overview" title="Overview">
+          <span class="nav-icon">◈</span>
+          <span class="nav-label">Overview</span>
+        </button>
+        <button class="nav-item" data-screen="graph" title="Project Map">
+          <span class="nav-icon">◎</span>
+          <span class="nav-label">Project Map</span>
+          <span class="nav-badge" id="nav-badge-nodes">0</span>
+        </button>
+        <button class="nav-item" data-screen="dna" title="Recent Changes">
+          <span class="nav-icon">⎇</span>
+          <span class="nav-label">Recent Changes</span>
+          <span class="nav-badge" id="nav-badge-changes">0</span>
+        </button>
+        <button class="nav-item" data-screen="contract" title="Code Checks">
+          <span class="nav-icon">⇌</span>
+          <span class="nav-label">Code Checks</span>
+          <span class="nav-badge" id="nav-badge-contracts">0</span>
+        </button>
+        <button class="nav-item" data-screen="origin" title="Files & Packages">
+          <span class="nav-icon">⌘</span>
+          <span class="nav-label">Files &amp; Packages</span>
+        </button>
+        <button class="nav-item" data-screen="reports" title="Export Report">
+          <span class="nav-icon">▤</span>
+          <span class="nav-label">Export Report</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="epistemic-legend">
+          <div class="legend-title">How We Know</div>
+          <div class="legend-row"><span class="pill basis-observed">Verified Fact</span><span>In files / Git</span></div>
+          <div class="legend-row"><span class="pill basis-static_inference">Code Check</span><span>From imports</span></div>
+          <div class="legend-row"><span class="pill basis-estimated">Predicted</span><span>Likely impact</span></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="main-column">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="project-tag">
+            <span class="mono muted" id="scan-mode-tag">PROJECT</span>
+            <span class="sep">·</span>
+            <select id="scan-selector" class="scan-select" aria-label="Select Project Scan"></select>
+          </div>
+          <div class="scan-meta mono muted" id="scan-meta-line">Loading scan...</div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-ghost" id="btn-sample-scan" title="Load built-in Flask example project">
+            ↻ Try Example Project
+          </button>
+          <button class="btn btn-primary" id="btn-open-upload">
+            + Scan Folder or ZIP
+          </button>
+        </div>
+      </header>
+
+      <!-- Screen 1: Overview -->
+      <section class="screen active" id="screen-overview">
+        <div class="screen-header">
+          <div>
+            <div class="eyebrow">PROJECT SUMMARY</div>
+            <h1 id="ov-project-title">Project Overview</h1>
+          </div>
+          <div class="header-pills" id="ov-env-pills"></div>
+        </div>
+
+        <div class="human-summary-banner" id="ov-human-banner">
+          Scanning project summary...
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Parts Found</div>
+            <div class="kpi-value accent-blue" id="kpi-components">0</div>
+            <div class="kpi-sub mono" id="kpi-files-sub">0 files scanned</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Connections</div>
+            <div class="kpi-value accent-violet" id="kpi-relationships">0</div>
+            <div class="kpi-sub mono" id="kpi-lang-sub">Imports, calls &amp; routes</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Issues &amp; Notes</div>
+            <div class="kpi-value accent-amber" id="kpi-findings">0</div>
+            <div class="kpi-sub mono" id="kpi-findings-sub">0 critical · 0 warnings</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Recent Changes</div>
+            <div class="kpi-value accent-green" id="kpi-changes">0</div>
+            <div class="kpi-sub mono" id="kpi-changes-sub">Git / snapshot history</div>
+          </div>
+        </div>
+
+        <div class="engine-grid">
+          <div class="engine-card">
+            <div class="engine-head"><span class="engine-name accent-blue">ECHO</span><span class="mono muted">Structure</span></div>
+            <p>Shows how your files, folders, routes, and functions connect together.</p>
+            <div class="engine-stat mono" id="eng-stat-echo">—</div>
+          </div>
+          <div class="engine-card">
+            <div class="engine-head"><span class="engine-name accent-violet">DNA</span><span class="mono muted">Changes</span></div>
+            <p>Shows recent edits and which other files might break or need testing.</p>
+            <div class="engine-stat mono" id="eng-stat-dna">—</div>
+          </div>
+          <div class="engine-card">
+            <div class="engine-head"><span class="engine-name accent-amber">CONTRACT</span><span class="mono muted">Checks</span></div>
+            <p>Catches missing packages, mismatched function calls, and missing env vars.</p>
+            <div class="engine-stat mono" id="eng-stat-contract">—</div>
+          </div>
+          <div class="engine-card">
+            <div class="engine-head"><span class="engine-name accent-green">ORIGIN</span><span class="mono muted">Provenance</span></div>
+            <p>Checks package versions, lockfiles, and file fingerprints.</p>
+            <div class="engine-stat mono" id="eng-stat-origin">—</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>What We Found</h2>
+              <p class="muted">Clear facts and potential issues — click any item to see it on the map.</p>
+            </div>
+            <div class="filter-group" id="ov-finding-filters">
+              <button class="chip active" data-engine="ALL">All</button>
+              <button class="chip" data-engine="CONTRACT">Code Checks</button>
+              <button class="chip" data-engine="DNA">Changes</button>
+              <button class="chip" data-engine="ORIGIN">Packages &amp; Origin</button>
+            </div>
+          </div>
+          <div id="ov-findings-list" class="findings-list"></div>
+        </div>
+      </section>
+
+      <!-- Screen 2: Project Map (Clean Layered Map + Floating Chamber) -->
+      <section class="screen screen-graph" id="screen-graph">
+        <div class="graph-toolbar">
+          <div class="toolbar-left">
+            <div class="search-wrap">
+              <span class="search-icon">⌕</span>
+              <input type="search" id="graph-search" class="input-search" placeholder="Find file, folder, or package..." />
+            </div>
+
+            <div class="segmented-control" id="graph-detail-modes" title="Choose how detailed the map is">
+              <button class="seg-btn active" data-detail="folders">Folder Map</button>
+              <button class="seg-btn" data-detail="files">File Map</button>
+              <button class="seg-btn" data-detail="detailed">Functions</button>
+            </div>
+
+            <div class="filter-group" id="graph-engine-filters">
+              <button class="chip active" data-layer="ALL">Everything</button>
+              <button class="chip" data-layer="PROBLEMS">Issues Only</button>
+              <button class="chip" data-layer="DNA">Changed</button>
+            </div>
+          </div>
+
+          <div class="toolbar-right">
+            <label class="toggle-pill" title="Show external libraries like React or Flask">
+              <input type="checkbox" id="toggle-packages" checked />
+              <span>Packages</span>
+            </label>
+            <label class="toggle-pill" title="Show config files, READMEs, and image assets">
+              <input type="checkbox" id="toggle-configs" />
+              <span>Configs &amp; Assets</span>
+            </label>
+            <label class="toggle-pill" title="Only show connections for the selected item">
+              <input type="checkbox" id="toggle-focus" />
+              <span>Focus Selected</span>
+            </label>
+            <label class="toggle-pill" title="Show text labels on connection arrows">
+              <input type="checkbox" id="toggle-edge-labels" />
+              <span>Arrow Labels</span>
+            </label>
+            <select id="graph-layout" class="select-sm" aria-label="Map Layout">
+              <option value="flow">Clean Flow (Left → Right)</option>
+              <option value="cose">Spread Out</option>
+              <option value="concentric">Radial Rings</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="graph-workspace">
+          <div class="graph-canvas-wrap">
+            <div id="cy"></div>
+
+            <!-- Top-left minimal Map Status HUD -->
+            <div class="map-hud mono" id="map-hud">
+              <span id="map-hud-counts">0 items · 0 links</span>
+              <span class="hud-sep">·</span>
+              <span class="muted">Hover to preview · Click to inspect · Double-click to focus</span>
+            </div>
+
+            <!-- Interactive Floating Hover Card -->
+            <div class="graph-tooltip hidden" id="graph-tooltip"></div>
+
+            <!-- Floating Chamber: Collapsed Trigger Pill -->
+            <button class="floating-guide-pill" id="btn-toggle-guide" title="How to read this map">
+              <span class="pill-dot"></span>
+              <span>How to Read Map</span>
+            </button>
+
+            <!-- Floating Chamber: Node Inspector & Map Guide -->
+            <aside class="floating-chamber hidden" id="floating-chamber" aria-label="Inspector Chamber">
+              <div class="chamber-header">
+                <div class="chamber-title-row">
+                  <span class="chamber-eyebrow mono" id="chamber-eyebrow">INSPECTOR</span>
+                </div>
+                <button class="btn-icon chamber-close" id="btn-close-chamber" aria-label="Close floating chamber">✕</button>
+              </div>
+              <div class="chamber-body">
+                <div id="chamber-guide" class="chamber-guide">
+                  <h3>Reading the Project Map</h3>
+                  <p class="muted" style="margin:6px 0 12px;font-size:12.5px;">
+                    The map flows from <strong>left (entry points)</strong> to <strong>right (shared modules &amp; packages)</strong>.
+                    Start in <strong>Folder Map</strong> for the big picture, or switch to <strong>File Map</strong> to see every file.
+                  </p>
+                  <div class="map-guide">
+                    <div class="guide-row"><span class="line-swatch solid-blue"></span><span>One file or folder uses another</span></div>
+                    <div class="guide-row"><span class="line-swatch solid-green"></span><span>Web route → Handler function</span></div>
+                    <div class="guide-row"><span class="line-swatch dashed-amber"></span><span>Affected by a recent change</span></div>
+                    <div class="guide-row"><span class="line-swatch dotted-red"></span><span>Problem / mismatch detected</span></div>
+                  </div>
+                </div>
+                <div id="inspector-content" class="inspector-content hidden"></div>
+              </div>
+            </aside>
+
+            <!-- Bottom-left Interactive Legend -->
+            <div class="graph-legend mono" id="graph-legend">
+              <button class="legend-chip" data-type="folder_group" title="Highlight Folders"><i class="dot" style="background:#34B883"></i> Folder</button>
+              <button class="legend-chip" data-type="route" title="Highlight Routes"><i class="dot" style="background:#C9A654"></i> Route</button>
+              <button class="legend-chip" data-type="file" title="Highlight Code Files"><i class="dot" style="background:#2FA870"></i> Code File</button>
+              <button class="legend-chip" data-type="external_package" title="Highlight External Packages"><i class="dot" style="background:#D4A24C"></i> Package</button>
+              <button class="legend-chip" data-type="findings" title="Highlight Items with Issues"><i class="dot" style="background:#D95C5C"></i> Has Issue</button>
+            </div>
+
+            <!-- Bottom-right Map Controls -->
+            <div class="map-controls">
+              <button class="map-btn" id="btn-zoom-in" title="Zoom In">+</button>
+              <button class="map-btn" id="btn-zoom-out" title="Zoom Out">−</button>
+              <button class="map-btn" id="btn-fit-graph" title="Fit Entire Map">⌖</button>
+              <button class="map-btn" id="btn-reset-graph" title="Reset Filters &amp; Selection">↺</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Screen 3: Recent Changes (DNA) -->
+      <section class="screen" id="screen-dna">
+        <div class="screen-header">
+          <div>
+            <div class="eyebrow">CHANGE DNA</div>
+            <h1>Recent Changes &amp; What Could Be Affected</h1>
+          </div>
+        </div>
+        <div id="dna-container" class="stack-lg"></div>
+      </section>
+
+      <!-- Screen 4: Code Checks (Contract Lens) -->
+      <section class="screen" id="screen-contract">
+        <div class="screen-header">
+          <div>
+            <div class="eyebrow">CONTRACT LENS</div>
+            <h1>Package, Function &amp; Config Checks</h1>
+          </div>
+          <div class="filter-group" id="contract-status-filters">
+            <button class="chip active" data-status="ALL">All</button>
+            <button class="chip" data-status="mismatch">Issues</button>
+            <button class="chip" data-status="unverified">Unchecked</button>
+            <button class="chip" data-status="verified">OK</button>
+          </div>
+        </div>
+        <div id="contract-container" class="stack-md"></div>
+      </section>
+
+      <!-- Screen 5: Files & Packages (Origin Records) -->
+      <section class="screen" id="screen-origin">
+        <div class="screen-header">
+          <div>
+            <div class="eyebrow">ORIGIN RECORDS</div>
+            <h1>Packages, Versions &amp; File Checksums</h1>
+          </div>
+        </div>
+        <div id="origin-container" class="stack-lg"></div>
+      </section>
+
+      <!-- Screen 6: Export Report -->
+      <section class="screen" id="screen-reports">
+        <div class="screen-header">
+          <div>
+            <div class="eyebrow">INVESTIGATION REPORT</div>
+            <h1>Downloadable Project Summary</h1>
+          </div>
+          <div class="header-pills">
+            <a class="btn btn-ghost" id="dl-md" href="#" download>↓ Markdown (.md)</a>
+            <a class="btn btn-ghost" id="dl-json" href="#" download>↓ Raw JSON (.json)</a>
+            <a class="btn btn-primary" id="dl-html" href="#" download>↓ Shareable HTML (.html)</a>
+          </div>
+        </div>
+        <div class="panel">
+          <pre class="report-preview mono" id="report-preview">Loading report preview...</pre>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Upload / Analyze Modal (Folder, ZIP, or Local Path) -->
+  <div class="modal-backdrop hidden" id="upload-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">ADD PROJECT</div>
+          <h2>Scan a Folder or ZIP</h2>
+        </div>
+        <button class="btn-icon" id="btn-close-upload" aria-label="Close modal">✕</button>
+      </div>
+
+      <div class="segmented-control modal-tabs" id="ingest-mode-tabs">
+        <button type="button" class="seg-btn active" data-mode="folder">Project Folder</button>
+        <button type="button" class="seg-btn" data-mode="zip">ZIP File</button>
+        <button type="button" class="seg-btn" data-mode="local">Local Path</button>
+      </div>
+
+      <form id="upload-form" class="modal-body">
+        <label class="field">
+          <span>Project Name (optional)</span>
+          <input type="text" name="project_name" id="ingest-project-name" placeholder="Auto-detected from folder or ZIP" />
+        </label>
+
+        <!-- Mode 1: Normal Folder Upload / Drag & Drop -->
+        <div id="ingest-pane-folder" class="ingest-pane">
+          <div class="dropzone" id="folder-dropzone" tabindex="0">
+            <div class="dropzone-title">Drop a project folder here or click to choose</div>
+            <div class="dropzone-sub muted">Automatically skips node_modules, .venv, build files &amp; secrets</div>
+            <input type="file" id="folder-input" webkitdirectory directory multiple class="hidden-file-input" />
+          </div>
+          <div class="folder-summary mono hidden" id="folder-summary"></div>
+
+          <label class="field" style="margin-top:8px;">
+            <span>Compare with an older folder? (optional)</span>
+            <input type="file" id="baseline-folder-input" webkitdirectory directory multiple />
+          </label>
+        </div>
+
+        <!-- Mode 2: Project ZIP -->
+        <div id="ingest-pane-zip" class="ingest-pane hidden">
+          <label class="field">
+            <span>Project ZIP File <strong class="accent-gold">*</strong></span>
+            <input type="file" name="project_zip" id="zip-input" accept=".zip" />
+            <small class="muted">Automatically ignores node_modules, venv, build folders, and secrets.</small>
+          </label>
+          <label class="field" style="margin-top:10px;">
+            <span>Compare with an older ZIP? (optional)</span>
+            <input type="file" name="baseline_zip" id="baseline-zip-input" accept=".zip" />
+          </label>
+        </div>
+
+        <!-- Mode 3: Direct Local Directory Path -->
+        <div id="ingest-pane-local" class="ingest-pane hidden">
+          <label class="field">
+            <span>Folder Path on This Computer <strong class="accent-gold">*</strong></span>
+            <input type="text" id="local-folder-path" placeholder="e.g. C:\Users\mohit\Projects\my-app" />
+            <small class="muted">Fastest option — scans directly from disk without uploading.</small>
+          </label>
+          <label class="field" style="margin-top:10px;">
+            <span>Older Folder Path to Compare (optional)</span>
+            <input type="text" id="local-baseline-path" placeholder="e.g. C:\Users\mohit\Projects\my-app-v1" />
+          </label>
+        </div>
+
+        <div id="upload-error" class="alert-error hidden"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="btn-cancel-upload">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btn-submit-upload">Scan Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

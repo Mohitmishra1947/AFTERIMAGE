@@ -1,0 +1,297 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  AFTERIMAGE serverless software forensics backend: API Gateway HTTP API,
+  presigned S3 project ZIP uploads, async Lambda analysis engine, DynamoDB
+  scan summary metadata, and CloudWatch logging and error alerting.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Deployment environment suffix.
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: CORS origin allowed by HTTP API and S3 presigned uploads.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures:
+      - arm64
+    Tracing: Active
+    Environment:
+      Variables:
+        ARTIFACTS_BUCKET_NAME: !Ref ArtifactsBucket
+        SCANS_TABLE_NAME: !Ref ScansTable
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
+
+Resources:
+  ArtifactsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Stores uploaded project ZIPs and full Reality Graph JSON payloads outside DynamoDB's 400 KB limit.
+        must: Keep public access blocked, encryption enabled, and Retain policy on stack updates/deletes.
+    Properties:
+      BucketName: !Sub '${AWS::StackName}-${EnvironmentName}-artifacts-${AWS::AccountId}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireRawUploadsAfter30Days
+            Prefix: uploads/
+            Status: Enabled
+            ExpirationInDays: 30
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - '*'
+            AllowedMethods:
+              - PUT
+              - GET
+              - HEAD
+            AllowedOrigins:
+              - !Ref AllowedOrigin
+            MaxAge: 3600
+
+  ArtifactsBucketHttpsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Enforces TLS-only access to the S3 artifacts bucket.
+        must: Always deny non-HTTPS requests via aws:SecureTransport.
+    Properties:
+      Bucket: !Ref ArtifactsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt ArtifactsBucket.Arn
+              - !Sub '${ArtifactsBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': false
+
+  ScansTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Stores lightweight scan status and summary counts for fast UI listing while full graphs live in S3.
+        must: Maintain GSI1 for chronological scan queries without table scans and Retain deletion policy.
+    Properties:
+      TableName: !Sub '${AWS::StackName}-${EnvironmentName}-scans'
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: scan_id
+          AttributeType: S
+        - AttributeName: entity_type
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: scan_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: entity_type
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  HttpApiAccessLogs:
+    Type: AWS::Logs::LogGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Captures API Gateway HTTP API access logs in CloudWatch for audit and troubleshooting.
+    Properties:
+      LogGroupName: !Sub '/aws/apigateway/${AWS::StackName}-${EnvironmentName}'
+      RetentionInDays: 14
+
+  AfterimageHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Low-latency, cost-efficient HTTP front door for presigned upload requests and scan lookups.
+    Properties:
+      StageName: !Ref EnvironmentName
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+        AllowMethods:
+          - GET
+          - POST
+          - DELETE
+          - OPTIONS
+      AccessLogSettings:
+        DestinationArn: !GetAtt HttpApiAccessLogs.Arn
+        Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","method":"$context.httpMethod","path":"$context.path","status":"$context.status","latencyMs":"$context.integrationLatency"}'
+
+  ApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-${EnvironmentName}-api'
+      RetentionInDays: 14
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Serves presigned S3 upload URLs, scan metadata queries, and report exports via API Gateway HTTP API.
+        must: Keep timeout within HTTP API's 30s limit and grant least-privilege S3 + DynamoDB access.
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-${EnvironmentName}-api'
+      CodeUri: ../
+      Handler: aws.lambda_handlers.api_handler
+      MemorySize: 512
+      Timeout: 29
+      LoggingConfig:
+        LogGroup: !Ref ApiFunctionLogGroup
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref ArtifactsBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ScansTable
+      Events:
+        HealthCheck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AfterimageHttpApi
+            Path: /api/health
+            Method: GET
+        CreatePresignedUpload:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AfterimageHttpApi
+            Path: /api/scans/presign
+            Method: POST
+        ListScans:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AfterimageHttpApi
+            Path: /api/scans
+            Method: GET
+        GetScan:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AfterimageHttpApi
+            Path: /api/scans/{scan_id}
+            Method: GET
+        DeleteScan:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AfterimageHttpApi
+            Path: /api/scans/{scan_id}
+            Method: DELETE
+        ExportReport:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AfterimageHttpApi
+            Path: /api/scans/{scan_id}/report.{fmt}
+            Method: GET
+
+  AnalyzerFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-${EnvironmentName}-analyzer'
+      RetentionInDays: 14
+
+  AnalyzerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Runs Tree-sitter ECHO, DNA, CONTRACT, and ORIGIN analysis asynchronously when a ZIP lands in S3.
+        must: Allocate 1024 MB memory for fast AST parsing and write full graph output to S3 before updating DynamoDB.
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-${EnvironmentName}-analyzer'
+      CodeUri: ../
+      Handler: aws.lambda_handlers.analyzer_handler
+      MemorySize: 1024
+      Timeout: 180
+      LoggingConfig:
+        LogGroup: !Ref AnalyzerFunctionLogGroup
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref ArtifactsBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ScansTable
+      Events:
+        ProjectZipUploaded:
+          Type: S3
+          Properties:
+            Bucket: !Ref ArtifactsBucket
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: uploads/
+                  - Name: suffix
+                    Value: .zip
+
+  AnalyzerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Alerts in CloudWatch if asynchronous project ZIP analysis fails.
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-${EnvironmentName}-analyzer-errors'
+      AlarmDescription: Triggers when AFTERIMAGE async analyzer Lambda records invocation errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref AnalyzerFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiEndpoint:
+    Description: Base URL for AFTERIMAGE HTTP API
+    Value: !Sub 'https://${AfterimageHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${EnvironmentName}'
+  ArtifactsBucketName:
+    Description: S3 bucket for uploaded project ZIPs and Reality Graph JSON payloads
+    Value: !Ref ArtifactsBucket
+  ScansTableName:
+    Description: DynamoDB table for scan metadata and summaries
+    Value: !Ref ScansTable

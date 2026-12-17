@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="rx-gold" x1="12" y1="8" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DFC070"/>
+      <stop offset="55%" stop-color="#A37E2C"/>
+      <stop offset="100%" stop-color="#E5CA80"/>
+    </linearGradient>
+    <linearGradient id="rx-green" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E3B28"/>
+      <stop offset="100%" stop-color="#071B13"/>
+    </linearGradient>
+  </defs>
+  <!-- Precision octagonal/square bezel frame -->
+  <rect x="3" y="3" width="58" height="58" rx="4" fill="url(#rx-green)" stroke="url(#rx-gold)" stroke-width="1.8"/>
+  <!-- Inner dial ring -->
+  <circle cx="32" cy="32" r="21" stroke="#127749" stroke-width="1.3" stroke-dasharray="2 3"/>
+  <!-- Ghost afterimage diamond -->
+  <path d="M27 16L43 32L27 48L11 32Z" stroke="#1D9A62" stroke-opacity="0.48" stroke-width="1.5" stroke-dasharray="2.5 2.5"/>
+  <!-- Primary gold chronometer prism -->
+  <path d="M35 14L53 32L35 50L17 32Z" fill="#006039" fill-opacity="0.32" stroke="url(#rx-gold)" stroke-width="2" stroke-linejoin="miter"/>
+  <!-- Crown / forensic node constellation -->
+  <path d="M28 32L35 23L42 32L35 41Z" stroke="#F4F6F5" stroke-opacity="0.45" stroke-width="1.2"/>
+  <circle cx="35" cy="23" r="2.6" fill="#DFC070"/>
+  <circle cx="28" cy="32" r="2.4" fill="#3FC380"/>
+  <circle cx="42" cy="32" r="2.4" fill="#3FC380"/>
+  <circle cx="35" cy="41" r="2.4" fill="#DFC070"/>
+</svg>
